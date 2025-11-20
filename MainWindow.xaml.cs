@@ -138,10 +138,12 @@ namespace WorkTimeTracker
 
             // Tray icon
             _tray = new TrayIconManager(
-                ShowFromTray,
-                () => IsTracking,
-                StartTracking,
-                StopTracking);
+                        ShowFromTray,
+                        () => IsTracking,
+                        StartTracking,
+                        StopTracking,
+                        UnlockOverlayForMoving,
+                        LockOverlayPassthrough);
 
             // Auto-start tracking and hide to tray
             Loaded += (_, _) =>
@@ -568,6 +570,22 @@ namespace WorkTimeTracker
             _projectMappings.Remove(vm);
 
             RefreshRangeSummaries();
+        }
+
+        private void UnlockOverlayForMoving()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlay?.SetClickThrough(false);
+            });
+        }
+
+        private void LockOverlayPassthrough()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlay?.SetClickThrough(true);
+            });
         }
 
         // -------- DURATION FORMAT HELPER --------

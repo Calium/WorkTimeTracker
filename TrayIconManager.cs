@@ -1,5 +1,4 @@
 using System;
-using System.Windows;
 using System.Windows.Forms;
 using Application = System.Windows.Application;
 
@@ -13,17 +12,23 @@ namespace WorkTimeTracker
         private readonly Func<bool> _isTrackingFunc;
         private readonly Action _startTrackingAction;
         private readonly Action _stopTrackingAction;
+        private readonly Action _unlockOverlayAction;
+        private readonly Action _lockOverlayAction;
 
         public TrayIconManager(
             Action showWindowAction,
             Func<bool> isTrackingFunc,
             Action startTrackingAction,
-            Action stopTrackingAction)
+            Action stopTrackingAction,
+            Action unlockOverlayAction,
+            Action lockOverlayAction)
         {
             _showWindowAction = showWindowAction;
             _isTrackingFunc = isTrackingFunc;
             _startTrackingAction = startTrackingAction;
             _stopTrackingAction = stopTrackingAction;
+            _unlockOverlayAction = unlockOverlayAction;
+            _lockOverlayAction = lockOverlayAction;
 
             _notifyIcon = new NotifyIcon
             {
@@ -52,6 +57,16 @@ namespace WorkTimeTracker
             var stopItem = new ToolStripMenuItem("Stop tracking");
             stopItem.Click += (_, _) => _stopTrackingAction();
             menu.Items.Add(stopItem);
+
+            menu.Items.Add(new ToolStripSeparator());
+
+            var unlockOverlayItem = new ToolStripMenuItem("Unlock overlay (draggable)");
+            unlockOverlayItem.Click += (_, _) => _unlockOverlayAction();
+            menu.Items.Add(unlockOverlayItem);
+
+            var lockOverlayItem = new ToolStripMenuItem("Lock overlay (passthrough)");
+            lockOverlayItem.Click += (_, _) => _lockOverlayAction();
+            menu.Items.Add(lockOverlayItem);
 
             menu.Items.Add(new ToolStripSeparator());
 

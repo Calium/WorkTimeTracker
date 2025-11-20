@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 
 namespace WorkTimeTracker
@@ -17,17 +18,21 @@ namespace WorkTimeTracker
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
+        private bool _isClickThrough = true;
+
         public OverlayWindow()
         {
             InitializeComponent();
 
             Loaded += OnLoaded;
             SourceInitialized += OnSourceInitialized;
+
+            MouseLeftButtonDown += OnMouseLeftButtonDown;
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            // Position in top-right corner
+            // Position in top-right corner initially
             var workingArea = SystemParameters.WorkArea;
 
             Left = workingArea.Right - Width - 10;
@@ -36,10 +41,35 @@ namespace WorkTimeTracker
 
         private void OnSourceInitialized(object? sender, EventArgs e)
         {
-            MakeClickThrough();
+            ApplyClickThroughState();
         }
 
-        private void MakeClickThrough()
+        private void OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            // Only allow dragging when NOT click-through
+            if (!_isClickThrough && e.LeftButton == MouseButtonState.Pressed)
+            {
+                try
+                {
+                    DragMove();
+                }
+                catch
+                {
+                    // Ignore potential exceptions if window state changes mid-drag
+                }
+            }
+        }
+
+        /// <summary>
+        /// Public API: set whether the overlay is click-through (passthrough) or interactive.
+        /// </summary>
+        public void SetClickThrough(bool clickThrough)
+        {
+            _isClickThrough = clickThrough;
+            ApplyClickThroughState();
+        }
+
+        private void ApplyClickThroughState()
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero)
@@ -49,9 +79,19 @@ namespace WorkTimeTracker
 
             var exStyle = GetWindowLong(hwnd, GwlExstyle);
 
-            // WS_EX_TRANSPARENT  -> mouse events pass through to underlying windows
-            // WS_EX_TOOLWINDOW   -> don't show in Alt+Tab
-            exStyle |= WsExTransparent | WsExToolwindow;
+            // Always keep TOOLWINDOW (no Alt+Tab)
+            exStyle |= WsExToolwindow;
+
+            if (_isClickThrough)
+            {
+                // Enable passthrough
+                exStyle |= WsExTransparent;
+            }
+            else
+            {
+                // Disable passthrough so we can click/drag it
+                exStyle &= ~WsExTransparent;
+            }
 
             SetWindowLong(hwnd, GwlExstyle, exStyle);
         }
