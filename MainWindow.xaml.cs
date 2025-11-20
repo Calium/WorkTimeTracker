@@ -327,14 +327,23 @@ namespace WorkTimeTracker
             }
 
             if (!double.TryParse(IdleMinutesTextBox.Text, NumberStyles.Number, CultureInfo.InvariantCulture,
-                    out var minutes) ||
-                minutes <= 0)
+                    out var idleMinutes) ||
+                idleMinutes <= 0)
             {
-                minutes = 5; // fallback
+                idleMinutes = 5; // fallback
                 IdleMinutesTextBox.Text = "5";
             }
 
-            var idleThreshold = TimeSpan.FromMinutes(minutes);
+            if (!double.TryParse(MinSegmentMinutesTextBox.Text, NumberStyles.Number, CultureInfo.InvariantCulture,
+                    out var minSegmentMinutes) ||
+                minSegmentMinutes < 0)
+            {
+                minSegmentMinutes = 1; // fallback
+                MinSegmentMinutesTextBox.Text = "1";
+            }
+
+            var idleThreshold = TimeSpan.FromMinutes(idleMinutes);
+            var minSegmentDuration = TimeSpan.FromMinutes(minSegmentMinutes);
 
             _store ??= new ActivityStore();
 
@@ -342,8 +351,9 @@ namespace WorkTimeTracker
             _monitor = new ActivityMonitor(idleThreshold);
             _monitor.ActivityStateChanged += Monitor_ActivityStateChanged;
 
-            _logger = new ActivityLogger(_store);
+            _logger = new ActivityLogger(_store, minSegmentDuration);
             _logger.SegmentClosed += OnSegmentClosed;
+
 
             _overlay?.Close();
             _overlay = new OverlayWindow();

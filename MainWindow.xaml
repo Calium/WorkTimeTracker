@@ -19,6 +19,13 @@
                      Width="40"
                      Margin="5,0,15,0"
                      Text="5"/>
+            
+            <TextBlock Text="Log activity min threshold (minutes):"
+               VerticalAlignment="Center"/>
+            <TextBox x:Name="MinSegmentMinutesTextBox"
+                    Width="40"
+                    Margin="5,0,15,0"
+                    Text="1"/>
 
             <TextBlock x:Name="CurrentStatusText"
                        VerticalAlignment="Center"

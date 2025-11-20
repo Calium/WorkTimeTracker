@@ -1,59 +1,106 @@
 using System;
 using WorkTimeTracker.Models;
+using WorkTimeTracker.Services;
 
-namespace WorkTimeTracker.Services
+namespace WorkTimeTracker
 {
+    /// <summary>
+    /// Receives activity state changes and turns them into time segments.
+    /// Applies a minimum segment duration filter before persisting.
+    /// </summary>
     public class ActivityLogger
     {
         private readonly ActivityStore _store;
+        private readonly TimeSpan _minSegmentDuration;
+
+        private readonly object _lock = new object();
 
         private ActivitySegment? _currentSegment;
+        private bool _isIdle;
 
         public event Action<ActivitySegment>? SegmentClosed;
 
-        public ActivityLogger(ActivityStore store)
+        public ActivityLogger(ActivityStore store, TimeSpan minSegmentDuration)
         {
             _store = store;
+            _minSegmentDuration = minSegmentDuration;
         }
 
+        /// <summary>
+        /// Called from ActivityMonitor whenever idle state or active app/window changes.
+        /// Thread-safe.
+        /// </summary>
         public void HandleStateChanged(bool isIdle, string appId, string windowTitle)
         {
-            // If idle, close any open segment and do not open a new one
-            if (isIdle)
+            lock (_lock)
             {
+                if (isIdle)
+                {
+                    // We just became idle or are staying idle
+                    if (!_isIdle)
+                    {
+                        // Transition: active -> idle, close current segment
+                        CloseCurrentSegment();
+                    }
+
+                    _isIdle = true;
+                    return;
+                }
+
+                // Active state
+                _isIdle = false;
+
+                if (string.IsNullOrWhiteSpace(appId))
+                {
+                    // Unknown / invalid foreground window, close any active segment
+                    CloseCurrentSegment();
+                    return;
+                }
+
+                // If there is no current segment, start a new one
+                if (_currentSegment == null)
+                {
+                    _currentSegment = new ActivitySegment
+                    {
+                        AppId = appId,
+                        WindowTitle = windowTitle,
+                        Start = DateTime.Now,
+                        End = DateTime.Now
+                    };
+
+                    return;
+                }
+
+                // If app/window hasn't changed, just update end time
+                if (string.Equals(_currentSegment.AppId, appId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(_currentSegment.WindowTitle, windowTitle, StringComparison.Ordinal))
+                {
+                    _currentSegment.End = DateTime.Now;
+                    return;
+                }
+
+                // Foreground window changed -> close previous segment and start a new one
                 CloseCurrentSegment();
-                return;
+
+                _currentSegment = new ActivitySegment
+                {
+                    AppId = appId,
+                    WindowTitle = windowTitle,
+                    Start = DateTime.Now,
+                    End = DateTime.Now
+                };
             }
-
-            if (string.IsNullOrWhiteSpace(appId) && string.IsNullOrWhiteSpace(windowTitle))
-            {
-                // No active window, treat as idle for logging purposes
-                CloseCurrentSegment();
-                return;
-            }
-
-            // If there is an active segment with the same app/window, do nothing
-            if (_currentSegment != null &&
-                string.Equals(_currentSegment.AppId, appId, StringComparison.Ordinal) &&
-                string.Equals(_currentSegment.WindowTitle, windowTitle, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            // App/window changed or we came back from idle -> close old and open new
-            CloseCurrentSegment();
-
-            _currentSegment = new ActivitySegment
-            {
-                AppId = appId,
-                WindowTitle = windowTitle,
-                Start = DateTime.Now
-            };
         }
 
+        /// <summary>
+        /// Call when shutting down tracking so the last segment is flushed.
+        /// </summary>
         public void Shutdown()
         {
-            CloseCurrentSegment();
+            lock (_lock)
+            {
+                CloseCurrentSegment();
+            }
         }
 
         private void CloseCurrentSegment()
@@ -64,9 +111,23 @@ namespace WorkTimeTracker.Services
             }
 
             _currentSegment.End = DateTime.Now;
-            _store.AppendSegment(_currentSegment);
 
-            SegmentClosed?.Invoke(_currentSegment);
+            var duration = _currentSegment.Duration;
+
+            // Filter out too-short segments (noise)
+            if (duration >= _minSegmentDuration)
+            {
+                try
+                {
+                    _store.AppendSegment(_currentSegment);
+                }
+                catch
+                {
+                    // Swallow storage errors – we don't want to crash the tracker
+                }
+
+                SegmentClosed?.Invoke(_currentSegment);
+            }
 
             _currentSegment = null;
         }
