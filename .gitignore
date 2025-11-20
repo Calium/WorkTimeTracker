@@ -1,0 +1,143 @@
+############################
+# OS-SPECIFIC JUNK
+############################
+# Windows
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+ehthumbs.db
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+
+# Linux
+*~
+.nfs*
+
+
+############################
+# DOTNET / BUILD OUTPUT
+############################
+bin/
+obj/
+[Bb]uild/
+[Ll]og/
+[Ll]ogs/
+TestResults/
+*.pidb
+*.svclog
+*.userprefs
+*.dbmdl
+*.jfm
+
+# Visual Studio auto-generated files
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# NuGet
+*.nupkg
+*.snupkg
+*.nuspec
+packages/
+.nuget/
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Rider / ReSharper / JetBrains
+.idea/
+.idea/*
+*.sln.iml
+.ReSharper*/
+*_Resharper.*/
+*.DotSettings.user
+
+# VS / VS Code
+.vs/
+.vscode/
+.vshistory/
+
+# MSBuild binary logs
+*.binlog
+
+
+############################
+# PUBLISH / DEPLOY OUTPUT
+############################
+# dotnet publish output
+publish/
+**/publish/
+*/PublishProfiles/
+*.pubxml
+*.pubxml.user
+
+# ClickOnce
+**/app.publish/
+
+
+############################
+# TOOLS / LOCAL STATE
+############################
+# Local SQLite DB and logs
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+
+# Your app's local data folder (optional but recommended)
+# If you ever mirror LocalAppData for testing:
+WorkTimeTracker_Data/
+*.log
+
+# Coverage / analysis
+coverage/
+*.coverage
+*.coveragexml
+*.opencover.xml
+TestResult.xml
+*.trx
+
+# Other tool noise
+node_modules/
+dist/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*.swo
+
+
+############################
+# RESHARPER / RIDER CACHE (explicit)
+############################
+# If you use solution-level ReSharper cache
+_ReSharper.Caches/
+
+
+############################
+# MISC
+############################
+# Rider plugin metadata when debugging
+.localhistory/
+
+# Crash / memory dumps
+*.dmp
+*.mdmp
+*.psess
+*.vsp
+*.vspx
+
+# Backup files
+*.orig
+*.rej
+*.bak
+*.old
+*.backup
