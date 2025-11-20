@@ -248,7 +248,9 @@ namespace WorkTimeTracker
                 StartTracking,
                 StopTracking,
                 UnlockOverlayForMoving,
-                LockOverlayPassthrough);
+                LockOverlayPassthrough,
+                ShowOverlayFromTray,
+                HideOverlayFromTray);
 
             // Auto-start tracking and hide to tray
             Loaded += (_, _) =>
@@ -441,6 +443,39 @@ namespace WorkTimeTracker
                 _overlay?.SetClickThrough(true);
             });
         }
+
+        private void ShowOverlayFromTray()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (!IsTracking)
+                {
+                    // If not tracking, nothing to show; just ignore
+                    return;
+                }
+
+                if (_overlay == null)
+                {
+                    _overlay = new OverlayWindow();
+                    _overlay.SetClickThrough(true); // keep passthrough by default
+                    _overlay.Show();
+                }
+                else
+                {
+                    _overlay.Show();
+                    _overlay.Activate();
+                }
+            });
+        }
+
+        private void HideOverlayFromTray()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlay?.Hide();
+            });
+        }
+
 
         protected override void OnClosing(CancelEventArgs e)
         {

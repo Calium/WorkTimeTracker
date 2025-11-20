@@ -1,6 +1,4 @@
 using System;
-using System.Drawing;
-using System.IO;
 using System.Windows.Forms;
 using Application = System.Windows.Application;
 
@@ -16,6 +14,8 @@ namespace WorkTimeTracker
         private readonly Action _stopTrackingAction;
         private readonly Action _unlockOverlayAction;
         private readonly Action _lockOverlayAction;
+        private readonly Action _showOverlayAction;
+        private readonly Action _hideOverlayAction;
 
         public TrayIconManager(
             Action showWindowAction,
@@ -23,7 +23,9 @@ namespace WorkTimeTracker
             Action startTrackingAction,
             Action stopTrackingAction,
             Action unlockOverlayAction,
-            Action lockOverlayAction)
+            Action lockOverlayAction,
+            Action showOverlayAction,
+            Action hideOverlayAction)
         {
             _showWindowAction = showWindowAction;
             _isTrackingFunc = isTrackingFunc;
@@ -31,6 +33,8 @@ namespace WorkTimeTracker
             _stopTrackingAction = stopTrackingAction;
             _unlockOverlayAction = unlockOverlayAction;
             _lockOverlayAction = lockOverlayAction;
+            _showOverlayAction = showOverlayAction;
+            _hideOverlayAction = hideOverlayAction;
 
             _notifyIcon = new NotifyIcon
             {
@@ -44,16 +48,16 @@ namespace WorkTimeTracker
             BuildContextMenu();
         }
 
-        private Icon LoadAppIcon()
+        private System.Drawing.Icon LoadAppIcon()
         {
             try
             {
                 var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-                var iconPath = Path.Combine(baseDir, "Assets", "time-tracker.ico");
+                var iconPath = System.IO.Path.Combine(baseDir, "Assets", "time-tracker.ico");
 
-                if (File.Exists(iconPath))
+                if (System.IO.File.Exists(iconPath))
                 {
-                    return new Icon(iconPath);
+                    return new System.Drawing.Icon(iconPath);
                 }
             }
             catch
@@ -89,6 +93,14 @@ namespace WorkTimeTracker
             var lockOverlayItem = new ToolStripMenuItem("Lock overlay (passthrough)");
             lockOverlayItem.Click += (_, _) => _lockOverlayAction();
             menu.Items.Add(lockOverlayItem);
+
+            var showOverlayItem = new ToolStripMenuItem("Show overlay");
+            showOverlayItem.Click += (_, _) => _showOverlayAction();
+            menu.Items.Add(showOverlayItem);
+
+            var hideOverlayItem = new ToolStripMenuItem("Hide overlay");
+            hideOverlayItem.Click += (_, _) => _hideOverlayAction();
+            menu.Items.Add(hideOverlayItem);
 
             menu.Items.Add(new ToolStripSeparator());
 
