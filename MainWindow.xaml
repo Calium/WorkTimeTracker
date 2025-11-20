@@ -65,8 +65,8 @@
                                   AutoGenerateColumns="False"
                                   IsReadOnly="True">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="Total (min)"
-                                                    Binding="{Binding TotalMinutes}"
+                                <DataGridTextColumn Header="Total"
+                                                    Binding="{Binding TotalFormatted}"
                                                     Width="*"/>
                                 <DataGridTextColumn Header="App"
                                                     Binding="{Binding AppId}"
@@ -89,8 +89,8 @@
                                 <DataGridTextColumn Header="End"
                                                     Binding="{Binding End}"
                                                     Width="*"/>
-                                <DataGridTextColumn Header="Duration (min)"
-                                                    Binding="{Binding DurationMinutes}"
+                                <DataGridTextColumn Header="Duration"
+                                                    Binding="{Binding DurationFormatted}"
                                                     Width="*"/>
                                 <DataGridTextColumn Header="App"
                                                     Binding="{Binding AppId}"
@@ -124,8 +124,8 @@
                                       AutoGenerateColumns="False"
                                       IsReadOnly="True">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Total (min)"
-                                                        Binding="{Binding TotalMinutes}"
+                                    <DataGridTextColumn Header="Total"
+                                                        Binding="{Binding TotalFormatted}"
                                                         Width="*"/>
                                     <DataGridTextColumn Header="Project"
                                                         Binding="{Binding ProjectName}"
@@ -139,7 +139,7 @@
                                 </DataGrid.Columns>
                             </DataGrid>
 
-                            <oxy:PlotView x:Name="WeeklyPlot"
+                            <oxy:PlotView x:Name="WeeklyPlotView"
                             Model="{Binding WeeklyPlotModel}"
                             Grid.Column="1"
                             Margin="10,0,0,0"/>
@@ -158,8 +158,8 @@
                                       AutoGenerateColumns="False"
                                       IsReadOnly="True">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Total (min)"
-                                                        Binding="{Binding TotalMinutes}"
+                                    <DataGridTextColumn Header="Total"
+                                                        Binding="{Binding TotalFormatted}"
                                                         Width="*"/>
                                     <DataGridTextColumn Header="Project"
                                                         Binding="{Binding ProjectName}"
@@ -173,7 +173,7 @@
                                 </DataGrid.Columns>
                             </DataGrid>
 
-                            <oxy:PlotView x:Name="MonthlyPlot"
+                            <oxy:PlotView x:Name="MonthlyPlotView"
                             Model="{Binding MonthlyPlotModel}"
                             Grid.Column="1"
                             Margin="10,0,0,0"/>

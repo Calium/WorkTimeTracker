@@ -130,6 +130,14 @@ namespace WorkTimeTracker.Interop
                 var proc = Process.GetProcessById((int)pid);
                 var appId = proc.ProcessName;
 
+                // Ignore our own process (main window + overlay)
+                var currentProc = Process.GetCurrentProcess().ProcessName;
+                if (string.Equals(appId, currentProc, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Returning empty tells the logger "don't track this"
+                    return (string.Empty, string.Empty);
+                }
+
                 return (appId, title);
             }
             catch

@@ -21,6 +21,8 @@ namespace WorkTimeTracker
 
         public double DurationMinutes { get; set; }
 
+        public string DurationFormatted { get; set; } = string.Empty;
+
         public string AppId { get; set; } = string.Empty;
 
         public string WindowTitle { get; set; } = string.Empty;
@@ -30,6 +32,8 @@ namespace WorkTimeTracker
     {
         public double TotalMinutes { get; set; }
 
+        public string TotalFormatted { get; set; } = string.Empty;
+
         public string AppId { get; set; } = string.Empty;
 
         public string WindowTitle { get; set; } = string.Empty;
@@ -38,6 +42,8 @@ namespace WorkTimeTracker
     public class RangeSummaryViewModel
     {
         public double TotalMinutes { get; set; }
+
+        public string TotalFormatted { get; set; } = string.Empty;
 
         public string ProjectName { get; set; } = string.Empty;
 
@@ -57,7 +63,7 @@ namespace WorkTimeTracker
         public string WindowPattern { get; set; } = string.Empty;
     }
 
-    public partial class MainWindow : Window
+    public partial class MainWindow : Window, INotifyPropertyChanged
     {
         private ActivityMonitor? _monitor;
         private ActivityLogger? _logger;
@@ -66,6 +72,29 @@ namespace WorkTimeTracker
         private TrayIconManager? _tray;
 
         private bool _isShuttingDown;
+
+        private PlotModel? _weeklyPlotModel;
+        private PlotModel? _monthlyPlotModel;
+
+        public PlotModel? WeeklyPlotModel
+        {
+            get => _weeklyPlotModel;
+            private set
+            {
+                _weeklyPlotModel = value;
+                OnPropertyChanged(nameof(WeeklyPlotModel));
+            }
+        }
+
+        public PlotModel? MonthlyPlotModel
+        {
+            get => _monthlyPlotModel;
+            private set
+            {
+                _monthlyPlotModel = value;
+                OnPropertyChanged(nameof(MonthlyPlotModel));
+            }
+        }
 
         private readonly ObservableCollection<SegmentViewModel> _segments =
             new ObservableCollection<SegmentViewModel>();
@@ -84,9 +113,13 @@ namespace WorkTimeTracker
 
         private bool IsTracking => _monitor != null;
 
+        public event PropertyChangedEventHandler? PropertyChanged;
+
         public MainWindow()
         {
             InitializeComponent();
+
+            DataContext = this;
 
             SegmentsGrid.ItemsSource = _segments;
             SummaryGrid.ItemsSource = _dailySummary;
@@ -118,6 +151,11 @@ namespace WorkTimeTracker
             };
         }
 
+        private void OnPropertyChanged(string propertyName)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        }
+
         // -------- INITIAL LOAD --------
 
         private void LoadExistingSegments()
@@ -131,11 +169,13 @@ namespace WorkTimeTracker
 
             foreach (var s in existing.OrderByDescending(s => s.Start).Take(200))
             {
+                var minutes = s.Duration.TotalMinutes;
                 _segments.Add(new SegmentViewModel
                 {
                     Start = s.Start,
                     End = s.End,
-                    DurationMinutes = Math.Round(s.Duration.TotalMinutes, 2),
+                    DurationMinutes = minutes,
+                    DurationFormatted = FormatDuration(s.Duration),
                     AppId = s.AppId,
                     WindowTitle = s.WindowTitle
                 });
@@ -163,7 +203,7 @@ namespace WorkTimeTracker
             }
         }
 
-        // -------- TRACKING CONTROL (used by button + tray + auto) --------
+        // -------- TRACKING CONTROL --------
 
         private void StartTracking()
         {
@@ -249,7 +289,7 @@ namespace WorkTimeTracker
             StopTracking();
         }
 
-        // -------- TRAY / WINDOW BEHAVIOR --------
+        // -------- TRAY / WINDOW --------
 
         private void ShowFromTray()
         {
@@ -265,13 +305,11 @@ namespace WorkTimeTracker
         {
             if (!_isShuttingDown)
             {
-                // Hide instead of closing – keep tray app running
                 e.Cancel = true;
                 Hide();
                 return;
             }
 
-            // Actual shutdown path
             StopTracking();
 
             _tray?.Dispose();
@@ -280,7 +318,6 @@ namespace WorkTimeTracker
             base.OnClosing(e);
         }
 
-        // Called by tray "Exit" menu via Application.Shutdown()
         protected override void OnInitialized(EventArgs e)
         {
             base.OnInitialized(e);
@@ -310,11 +347,14 @@ namespace WorkTimeTracker
         {
             Dispatcher.Invoke(() =>
             {
+                var minutes = segment.Duration.TotalMinutes;
+
                 _segments.Insert(0, new SegmentViewModel
                 {
                     Start = segment.Start,
                     End = segment.End,
-                    DurationMinutes = Math.Round(segment.Duration.TotalMinutes, 2),
+                    DurationMinutes = minutes,
+                    DurationFormatted = FormatDuration(segment.Duration),
                     AppId = segment.AppId,
                     WindowTitle = segment.WindowTitle
                 });
@@ -351,11 +391,14 @@ namespace WorkTimeTracker
 
             foreach (var item in summary)
             {
+                var minutes = item.Duration.TotalMinutes;
+
                 _dailySummary.Add(new DailySummaryViewModel
                 {
                     AppId = item.AppId,
                     WindowTitle = item.WindowTitle,
-                    TotalMinutes = Math.Round(item.Duration.TotalMinutes, 2)
+                    TotalMinutes = minutes,
+                    TotalFormatted = FormatDuration(item.Duration)
                 });
             }
         }
@@ -374,7 +417,7 @@ namespace WorkTimeTracker
 
             var day = SummaryDatePicker.SelectedDate.Value.Date;
 
-            // Week (using Monday as start)
+            // Week (Monday-based)
             int diff = (7 + (int)day.DayOfWeek - (int)DayOfWeek.Monday) % 7;
             var weekStart = day.AddDays(-diff);
             var weekEnd = weekStart.AddDays(7);
@@ -389,16 +432,19 @@ namespace WorkTimeTracker
 
             foreach (var item in weeklyData)
             {
+                var minutes = item.Duration.TotalMinutes;
+
                 _weeklySummary.Add(new RangeSummaryViewModel
                 {
                     ProjectName = item.ProjectName,
                     AppId = item.AppId,
                     WindowTitle = item.WindowTitle,
-                    TotalMinutes = Math.Round(item.Duration.TotalMinutes, 2)
+                    TotalMinutes = minutes,
+                    TotalFormatted = FormatDuration(item.Duration)
                 });
             }
 
-            WeeklyPlot.Model = BuildBarChartModel("Weekly usage (minutes)", _weeklySummary);
+            WeeklyPlotModel = BuildBarChartModel("Weekly usage (minutes)", _weeklySummary);
 
             // Monthly
             _monthlySummary.Clear();
@@ -406,16 +452,19 @@ namespace WorkTimeTracker
 
             foreach (var item in monthlyData)
             {
+                var minutes = item.Duration.TotalMinutes;
+
                 _monthlySummary.Add(new RangeSummaryViewModel
                 {
                     ProjectName = item.ProjectName,
                     AppId = item.AppId,
                     WindowTitle = item.WindowTitle,
-                    TotalMinutes = Math.Round(item.Duration.TotalMinutes, 2)
+                    TotalMinutes = minutes,
+                    TotalFormatted = FormatDuration(item.Duration)
                 });
             }
 
-            MonthlyPlot.Model = BuildBarChartModel("Monthly usage (minutes)", _monthlySummary);
+            MonthlyPlotModel = BuildBarChartModel("Monthly usage (minutes)", _monthlySummary);
         }
 
         private PlotModel BuildBarChartModel(string title, ObservableCollection<RangeSummaryViewModel> data)
@@ -519,6 +568,20 @@ namespace WorkTimeTracker
             _projectMappings.Remove(vm);
 
             RefreshRangeSummaries();
+        }
+
+        // -------- DURATION FORMAT HELPER --------
+
+        private static string FormatDuration(TimeSpan duration)
+        {
+            // Round to nearest second to avoid 1.999 -> 2.00 noise
+            var totalSeconds = (long)Math.Round(duration.TotalSeconds);
+
+            var hours = totalSeconds / 3600;
+            var minutes = (totalSeconds % 3600) / 60;
+            var seconds = totalSeconds % 60;
+
+            return $"{hours:D2}:{minutes:D2}:{seconds:D2}";
         }
     }
 }
