@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:oxy="http://oxyplot.org/wpf"
         Title="Work Time Tracker"
-        Height="700"
-        Width="1000">
+        Height="900"
+        Width="1500">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>   <!-- Top controls -->
@@ -108,11 +108,64 @@
             <TabItem Header="Summaries">
                 <Grid Margin="5">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>   <!-- filters -->
+                        <RowDefinition Height="*"/>      <!-- weekly -->
+                        <RowDefinition Height="*"/>      <!-- monthly -->
                     </Grid.RowDefinitions>
 
-                    <GroupBox Grid.Row="0" Header="Weekly Summary (by Project / App / Window)">
+                    <!-- Filters + aggregate toggle -->
+                    <StackPanel Grid.Row="0"
+                                Orientation="Vertical"
+                                Margin="0,0,0,10">
+                        <!-- Aggregate toggle -->
+                        <StackPanel Orientation="Horizontal">
+                            <CheckBox Content="Aggregate by app (ignore window titles)"
+                                    IsChecked="{Binding IsAggregateGraphs, Mode=TwoWay}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,20,0"/>
+                        </StackPanel>
+
+                        <!-- Visible apps + select/deselect + scrollable list -->
+                        <StackPanel Orientation="Vertical"
+                                    Margin="0,5,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Visible apps:"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,10,0"/>
+
+                                <Button Content="Select all"
+                                        Margin="0,0,5,0"
+                                        Click="SummarySelectAllApps_Click"/>
+
+                                <Button Content="Deselect all"
+                                        Click="SummaryDeselectAllApps_Click"/>
+                            </StackPanel>
+
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                        VerticalScrollBarVisibility="Disabled"
+                                        Margin="0,5,0,0"
+                                        Height="80">
+                                <ItemsControl ItemsSource="{Binding AppFilters}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Vertical"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Content="{Binding AppId}"
+                                                    IsChecked="{Binding IsVisible, Mode=TwoWay}"
+                                                    Margin="0,0,10,5"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </StackPanel>
+
+
+                    <!-- Weekly summary + chart -->
+                    <GroupBox Grid.Row="1" Header="Weekly Summary (by Project / App / Window)">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="2*"/>
@@ -120,9 +173,9 @@
                             </Grid.ColumnDefinitions>
 
                             <DataGrid x:Name="WeeklyGrid"
-                                      Grid.Column="0"
-                                      AutoGenerateColumns="False"
-                                      IsReadOnly="True">
+                                    Grid.Column="0"
+                                    AutoGenerateColumns="False"
+                                    IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Total"
                                                         Binding="{Binding TotalFormatted}"
@@ -140,13 +193,14 @@
                             </DataGrid>
 
                             <oxy:PlotView x:Name="WeeklyPlotView"
-                            Model="{Binding WeeklyPlotModel}"
-                            Grid.Column="1"
-                            Margin="10,0,0,0"/>
+                                        Model="{Binding WeeklyPlotModel}"
+                                        Grid.Column="1"
+                                        Margin="10,0,0,0"/>
                         </Grid>
                     </GroupBox>
 
-                    <GroupBox Grid.Row="1" Header="Monthly Summary (by Project / App / Window)">
+                    <!-- Monthly summary + chart -->
+                    <GroupBox Grid.Row="2" Header="Monthly Summary (by Project / App / Window)">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="2*"/>
@@ -154,9 +208,9 @@
                             </Grid.ColumnDefinitions>
 
                             <DataGrid x:Name="MonthlyGrid"
-                                      Grid.Column="0"
-                                      AutoGenerateColumns="False"
-                                      IsReadOnly="True">
+                                    Grid.Column="0"
+                                    AutoGenerateColumns="False"
+                                    IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Total"
                                                         Binding="{Binding TotalFormatted}"
@@ -174,13 +228,14 @@
                             </DataGrid>
 
                             <oxy:PlotView x:Name="MonthlyPlotView"
-                            Model="{Binding MonthlyPlotModel}"
-                            Grid.Column="1"
-                            Margin="10,0,0,0"/>
+                                        Model="{Binding MonthlyPlotModel}"
+                                        Grid.Column="1"
+                                        Margin="10,0,0,0"/>
                         </Grid>
                     </GroupBox>
                 </Grid>
             </TabItem>
+
 
             <!-- PROJECT TAGGING -->
             <TabItem Header="Projects">
@@ -239,6 +294,104 @@
                             Margin="0,10,0,0"
                             HorizontalAlignment="Left"
                             Click="DeleteMappingButton_Click"/>
+                </Grid>
+            </TabItem>
+
+
+            <!-- REPORTS GENERATION -->
+            <TabItem Header="Reports">
+                <Grid Margin="5">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Date range + buttons -->
+                    <StackPanel Grid.Row="0"
+                                Orientation="Horizontal"
+                                Margin="0,0,0,10">
+                        <TextBlock Text="From:"
+                                VerticalAlignment="Center"/>
+                        <DatePicker x:Name="ReportStartDatePicker"
+                                    Width="130"
+                                    Margin="5,0,15,0"/>
+
+                        <TextBlock Text="To:"
+                                VerticalAlignment="Center"/>
+                        <DatePicker x:Name="ReportEndDatePicker"
+                                    Width="130"
+                                    Margin="5,0,15,0"/>
+
+                        <Button Content="Generate report"
+                                Margin="0,0,10,0"
+                                Click="GenerateReportButton_Click"/>
+
+                        <Button Content="Export CSV..."
+                                Click="ExportReportCsvButton_Click"/>
+                    </StackPanel>
+
+                    <Grid Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="250"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- App selection -->
+                        <GroupBox Header="Apps"
+                                Grid.Column="0"
+                                Margin="0,0,10,0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Orientation="Horizontal"
+                                            Grid.Row="0"
+                                            Margin="0,0,0,5">
+                                    <Button Content="Select all"
+                                            Margin="0,0,5,0"
+                                            Click="ReportSelectAllApps_Click"/>
+                                    <Button Content="Deselect all"
+                                            Click="ReportDeselectAllApps_Click"/>
+                                </StackPanel>
+
+                                <ListBox Grid.Row="1"
+                                        ItemsSource="{Binding ReportApps}"
+                                        ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                        ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox Content="{Binding AppId}"
+                                                    IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                    Margin="0,0,0,5"/>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </GroupBox>
+
+
+                        <!-- Report table -->
+                        <GroupBox Header="Per-day usage"
+                                Grid.Column="1">
+                            <DataGrid x:Name="ReportGrid"
+                                    AutoGenerateColumns="False"
+                                    IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Date"
+                                                        Binding="{Binding Date}"
+                                                        Width="*"/>
+                                    <DataGridTextColumn Header="App"
+                                                        Binding="{Binding AppId}"
+                                                        Width="*"/>
+                                    <DataGridTextColumn Header="Total"
+                                                        Binding="{Binding TotalFormatted}"
+                                                        Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </GroupBox>
+                    </Grid>
                 </Grid>
             </TabItem>
         </TabControl>

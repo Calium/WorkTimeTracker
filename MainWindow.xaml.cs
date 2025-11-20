@@ -1,10 +1,13 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.IO;
+using Microsoft.Win32;
 using OxyPlot;
 using OxyPlot.Axes;
 using OxyPlot.Series;
@@ -63,6 +66,66 @@ namespace WorkTimeTracker
         public string WindowPattern { get; set; } = string.Empty;
     }
 
+    public class AppFilterViewModel : INotifyPropertyChanged
+    {
+        private bool _isVisible = true;
+
+        public string AppId { get; set; } = string.Empty;
+
+        public bool IsVisible
+        {
+            get => _isVisible;
+            set
+            {
+                if (_isVisible == value)
+                {
+                    return;
+                }
+
+                _isVisible = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVisible)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    public class ReportAppViewModel : INotifyPropertyChanged
+    {
+        private bool _isSelected = true;
+
+        public string AppId { get; set; } = string.Empty;
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected == value)
+                {
+                    return;
+                }
+
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    public class DailyReportRowViewModel
+    {
+        public DateTime Date { get; set; }
+
+        public string AppId { get; set; } = string.Empty;
+
+        public double TotalMinutes { get; set; }
+
+        public string TotalFormatted { get; set; } = string.Empty;
+    }
+
+
     public partial class MainWindow : Window, INotifyPropertyChanged
     {
         private ActivityMonitor? _monitor;
@@ -75,6 +138,41 @@ namespace WorkTimeTracker
 
         private PlotModel? _weeklyPlotModel;
         private PlotModel? _monthlyPlotModel;
+
+        private bool _isAggregateGraphs;
+
+        private readonly ObservableCollection<SegmentViewModel> _segments =
+            new ObservableCollection<SegmentViewModel>();
+
+        private readonly ObservableCollection<DailySummaryViewModel> _dailySummary =
+            new ObservableCollection<DailySummaryViewModel>();
+
+        private readonly ObservableCollection<RangeSummaryViewModel> _weeklySummary =
+            new ObservableCollection<RangeSummaryViewModel>();
+
+        private readonly ObservableCollection<RangeSummaryViewModel> _monthlySummary =
+            new ObservableCollection<RangeSummaryViewModel>();
+
+        private readonly ObservableCollection<ProjectMappingViewModel> _projectMappings =
+            new ObservableCollection<ProjectMappingViewModel>();
+
+        private readonly ObservableCollection<AppFilterViewModel> _appFilters =
+            new ObservableCollection<AppFilterViewModel>();
+
+        private readonly ObservableCollection<ReportAppViewModel> _reportApps =
+            new ObservableCollection<ReportAppViewModel>();
+
+        private readonly ObservableCollection<DailyReportRowViewModel> _reportRows =
+            new ObservableCollection<DailyReportRowViewModel>();
+
+        public ObservableCollection<ReportAppViewModel> ReportApps => _reportApps;
+
+        public ObservableCollection<DailyReportRowViewModel> ReportRows => _reportRows;
+
+
+        private bool IsTracking => _monitor != null;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         public PlotModel? WeeklyPlotModel
         {
@@ -96,24 +194,23 @@ namespace WorkTimeTracker
             }
         }
 
-        private readonly ObservableCollection<SegmentViewModel> _segments =
-            new ObservableCollection<SegmentViewModel>();
+        public bool IsAggregateGraphs
+        {
+            get => _isAggregateGraphs;
+            set
+            {
+                if (_isAggregateGraphs == value)
+                {
+                    return;
+                }
 
-        private readonly ObservableCollection<DailySummaryViewModel> _dailySummary =
-            new ObservableCollection<DailySummaryViewModel>();
+                _isAggregateGraphs = value;
+                OnPropertyChanged(nameof(IsAggregateGraphs));
+                UpdatePlotModels();
+            }
+        }
 
-        private readonly ObservableCollection<RangeSummaryViewModel> _weeklySummary =
-            new ObservableCollection<RangeSummaryViewModel>();
-
-        private readonly ObservableCollection<RangeSummaryViewModel> _monthlySummary =
-            new ObservableCollection<RangeSummaryViewModel>();
-
-        private readonly ObservableCollection<ProjectMappingViewModel> _projectMappings =
-            new ObservableCollection<ProjectMappingViewModel>();
-
-        private bool IsTracking => _monitor != null;
-
-        public event PropertyChangedEventHandler? PropertyChanged;
+        public ObservableCollection<AppFilterViewModel> AppFilters => _appFilters;
 
         public MainWindow()
         {
@@ -121,16 +218,24 @@ namespace WorkTimeTracker
 
             DataContext = this;
 
+            // Disable all mouse interaction with the charts to avoid drag/pan loops
+            var controller = new PlotController();
+            controller.UnbindAll();
+            WeeklyPlotView.Controller = controller;
+            MonthlyPlotView.Controller = controller;
+
             SegmentsGrid.ItemsSource = _segments;
             SummaryGrid.ItemsSource = _dailySummary;
             WeeklyGrid.ItemsSource = _weeklySummary;
             MonthlyGrid.ItemsSource = _monthlySummary;
             ProjectMappingsGrid.ItemsSource = _projectMappings;
+            ReportGrid.ItemsSource = _reportRows;
 
             _store = new ActivityStore();
 
             LoadExistingSegments();
             LoadProjectMappings();
+            InitializeReports();
 
             SummaryDatePicker.SelectedDate = DateTime.Today;
             RefreshDailySummary();
@@ -138,12 +243,12 @@ namespace WorkTimeTracker
 
             // Tray icon
             _tray = new TrayIconManager(
-                        ShowFromTray,
-                        () => IsTracking,
-                        StartTracking,
-                        StopTracking,
-                        UnlockOverlayForMoving,
-                        LockOverlayPassthrough);
+                ShowFromTray,
+                () => IsTracking,
+                StartTracking,
+                StopTracking,
+                UnlockOverlayForMoving,
+                LockOverlayPassthrough);
 
             // Auto-start tracking and hide to tray
             Loaded += (_, _) =>
@@ -159,6 +264,13 @@ namespace WorkTimeTracker
         }
 
         // -------- INITIAL LOAD --------
+
+        private void InitializeReports()
+        {
+            var today = DateTime.Today;
+            ReportStartDatePicker.SelectedDate = today.AddDays(-6);
+            ReportEndDatePicker.SelectedDate = today;
+        }
 
         private void LoadExistingSegments()
         {
@@ -235,6 +347,7 @@ namespace WorkTimeTracker
 
             _overlay?.Close();
             _overlay = new OverlayWindow();
+            _overlay.SetClickThrough(true); // start locked / passthrough
             _overlay.Show();
 
             _monitor.Start();
@@ -291,7 +404,7 @@ namespace WorkTimeTracker
             StopTracking();
         }
 
-        // -------- TRAY / WINDOW --------
+        // -------- TRAY / WINDOW / OVERLAY LOCK --------
 
         private void ShowFromTray()
         {
@@ -300,6 +413,22 @@ namespace WorkTimeTracker
                 Show();
                 WindowState = WindowState.Normal;
                 Activate();
+            });
+        }
+
+        private void UnlockOverlayForMoving()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlay?.SetClickThrough(false);
+            });
+        }
+
+        private void LockOverlayPassthrough()
+        {
+            Dispatcher.Invoke(() =>
+            {
+                _overlay?.SetClickThrough(true);
             });
         }
 
@@ -446,8 +575,6 @@ namespace WorkTimeTracker
                 });
             }
 
-            WeeklyPlotModel = BuildBarChartModel("Weekly usage (minutes)", _weeklySummary);
-
             // Monthly
             _monthlySummary.Clear();
             var monthlyData = _store.GetRangeSummary(monthStart, monthEnd);
@@ -466,6 +593,110 @@ namespace WorkTimeTracker
                 });
             }
 
+            UpdateAppFilters();
+            UpdateReportApps();
+            UpdatePlotModels();
+        }
+
+        private void SummaryDatePicker_SelectedDateChanged(object? sender, SelectionChangedEventArgs e)
+        {
+            RefreshDailySummary();
+            RefreshRangeSummaries();
+        }
+
+        // -------- APP FILTERS + PLOTS (HOURS, AGGREGATE, LABELS) --------
+
+        private void UpdateAppFilters()
+        {
+            var appIds = _weeklySummary.Select(x => x.AppId)
+                .Concat(_monthlySummary.Select(x => x.AppId))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x)
+                .ToList();
+
+            var appIdSet = new HashSet<string>(appIds, StringComparer.OrdinalIgnoreCase);
+
+            // Remove filters for apps no longer present
+            for (int i = _appFilters.Count - 1; i >= 0; i--)
+            {
+                var appId = _appFilters[i].AppId;
+                if (!appIdSet.Contains(appId))
+                {
+                    _appFilters[i].PropertyChanged -= OnAppFilterChanged;
+                    _appFilters.RemoveAt(i);
+                }
+            }
+
+            // Add filters for new apps
+            var existingDict = _appFilters.ToDictionary(f => f.AppId, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var appId in appIds)
+            {
+                if (!existingDict.TryGetValue(appId, out var existing))
+                {
+                    var filter = new AppFilterViewModel
+                    {
+                        AppId = appId,
+                        IsVisible = true
+                    };
+                    filter.PropertyChanged += OnAppFilterChanged;
+                    _appFilters.Add(filter);
+                }
+            }
+        }
+
+        private void OnAppFilterChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(AppFilterViewModel.IsVisible))
+            {
+                UpdatePlotModels();
+            }
+        }
+
+        private void SummarySelectAllApps_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var filter in _appFilters)
+            {
+                filter.IsVisible = true;
+            }
+        }
+
+        private void SummaryDeselectAllApps_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var filter in _appFilters)
+            {
+                filter.IsVisible = false;
+            }
+        }
+
+        private void ReportSelectAllApps_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var app in _reportApps)
+            {
+                app.IsSelected = true;
+            }
+        }
+
+        private void ReportDeselectAllApps_Click(object sender, RoutedEventArgs e)
+        {
+            foreach (var app in _reportApps)
+            {
+                app.IsSelected = false;
+            }
+        }
+
+
+        private bool IsAppVisible(string appId)
+        {
+            var filter = _appFilters.FirstOrDefault(f =>
+                string.Equals(f.AppId, appId, StringComparison.OrdinalIgnoreCase));
+
+            return filter?.IsVisible ?? true;
+        }
+
+        private void UpdatePlotModels()
+        {
+            WeeklyPlotModel = BuildBarChartModel("Weekly usage (minutes)", _weeklySummary);
             MonthlyPlotModel = BuildBarChartModel("Monthly usage (minutes)", _monthlySummary);
         }
 
@@ -473,39 +704,114 @@ namespace WorkTimeTracker
         {
             var model = new PlotModel { Title = title };
 
-            var catAxis = new CategoryAxis { Position = AxisPosition.Left };
+            var catAxis = new CategoryAxis
+            {
+                Position = AxisPosition.Left,
+                IsPanEnabled = false,
+                IsZoomEnabled = false
+            };
+
             var valueAxis = new LinearAxis
             {
                 Position = AxisPosition.Bottom,
                 Title = "Minutes",
-                Minimum = 0
+                Minimum = 0,
+                IsPanEnabled = false,
+                IsZoomEnabled = false
             };
 
-            var series = new BarSeries { IsStacked = false };
-
-            var topItems = data.Take(10).ToList();
-
-            foreach (var item in topItems)
+            var series = new BarSeries
             {
-                var label = string.IsNullOrWhiteSpace(item.ProjectName) || item.ProjectName == "Unassigned"
-                    ? item.AppId
-                    : item.ProjectName;
+                IsStacked = false,
+                StrokeThickness = 0.5,
+                LabelFormatString = "{0:0}",        // Show the minutes on each bar
+                LabelPlacement = LabelPlacement.Outside
+            };
 
-                catAxis.Labels.Add(label);
-                series.Items.Add(new BarItem(item.TotalMinutes));
+            // Filter by visible apps
+            var filtered = data.Where(d => IsAppVisible(d.AppId)).ToList();
+
+            var entries = new List<(string Label, double Minutes, string AppId, string WindowTitle)>();
+
+            if (IsAggregateGraphs)
+            {
+                // Aggregate by app: one bar per AppId (all windows summed)
+                var grouped = filtered
+                    .GroupBy(x => x.AppId, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => new
+                    {
+                        AppId = g.Key,
+                        Minutes = g.Sum(x => x.TotalMinutes)
+                    })
+                    .OrderByDescending(x => x.Minutes)
+                    .Take(10)
+                    .ToList();
+
+                foreach (var g in grouped)
+                {
+                    entries.Add((g.AppId, g.Minutes, g.AppId, string.Empty));
+                }
+            }
+            else
+            {
+                // Per window: App + WindowTitle as label, sorted by minutes
+                var topItems = filtered
+                    .OrderByDescending(x => x.TotalMinutes)
+                    .Take(10)
+                    .ToList();
+
+                foreach (var item in topItems)
+                {
+                    var minutes = item.TotalMinutes;
+                    var label = BuildLabel(item);
+                    entries.Add((label, minutes, item.AppId, item.WindowTitle));
+                }
+            }
+
+            foreach (var entry in entries)
+            {
+                catAxis.Labels.Add(entry.Label);
+                var bar = new BarItem(entry.Minutes)
+                {
+                    CategoryIndex = catAxis.Labels.Count - 1
+                };
+                series.Items.Add(bar);
             }
 
             model.Axes.Add(catAxis);
             model.Axes.Add(valueAxis);
             model.Series.Add(series);
 
+            // Small trick for tooltips: used with TrackerFormatString
+            // We pass app/window via "Text" and "Tag" is already taken, so we'll rely on labels + external context.
+            // For simplicity, tracker shows label and value; App/window already in the label for per-window mode,
+            // and in aggregate mode it's just app-level.
+
             return model;
         }
 
-        private void SummaryDatePicker_SelectedDateChanged(object? sender, SelectionChangedEventArgs e)
+        private static string BuildLabel(RangeSummaryViewModel item)
         {
-            RefreshDailySummary();
-            RefreshRangeSummaries();
+            var window = Truncate(item.WindowTitle, 30);
+
+            if (!string.IsNullOrWhiteSpace(item.ProjectName) && item.ProjectName != "Unassigned")
+            {
+                // Example: "TTB - brave (YouTube - ...)"
+                return $"{item.ProjectName} - {item.AppId} ({window})";
+            }
+
+            // Example: "brave (YouTube - ...)"
+            return $"{item.AppId} ({window})";
+        }
+
+        private static string Truncate(string value, int maxLength)
+        {
+            if (string.IsNullOrEmpty(value) || value.Length <= maxLength)
+            {
+                return value;
+            }
+
+            return value[..maxLength] + "…";
         }
 
         // -------- PROJECT MAPPING UI --------
@@ -572,21 +878,140 @@ namespace WorkTimeTracker
             RefreshRangeSummaries();
         }
 
-        private void UnlockOverlayForMoving()
+        // -------- REPORT GENERATION --------
+
+        private void UpdateReportApps()
         {
-            Dispatcher.Invoke(() =>
+            if (_store == null)
             {
-                _overlay?.SetClickThrough(false);
-            });
+                return;
+            }
+
+            var appIds = _store.GetAllAppIds();
+
+            var set = new HashSet<string>(appIds, StringComparer.OrdinalIgnoreCase);
+
+            // Remove old
+            for (int i = _reportApps.Count - 1; i >= 0; i--)
+            {
+                if (!set.Contains(_reportApps[i].AppId))
+                {
+                    _reportApps.RemoveAt(i);
+                }
+            }
+
+            // Add new
+            var existing = _reportApps.ToDictionary(a => a.AppId, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var id in appIds)
+            {
+                if (!existing.ContainsKey(id))
+                {
+                    _reportApps.Add(new ReportAppViewModel
+                    {
+                        AppId = id,
+                        IsSelected = true
+                    });
+                }
+            }
         }
 
-        private void LockOverlayPassthrough()
+        private void GenerateReportButton_Click(object sender, RoutedEventArgs e)
         {
-            Dispatcher.Invoke(() =>
+            if (_store == null)
             {
-                _overlay?.SetClickThrough(true);
-            });
+                return;
+            }
+
+            var fromDate = ReportStartDatePicker.SelectedDate ?? DateTime.Today;
+            var toDate = ReportEndDatePicker.SelectedDate ?? DateTime.Today;
+
+            if (toDate < fromDate)
+            {
+                System.Windows.MessageBox.Show("End date must be on or after start date.", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var selectedApps = _reportApps
+                .Where(a => a.IsSelected)
+                .Select(a => a.AppId)
+                .ToList();
+
+            // If nothing selected, treat as "all"
+            IEnumerable<string>? appFilter = selectedApps.Count > 0 ? selectedApps : null;
+
+            var rows = _store.GetPerDayAppSummary(fromDate, toDate, appFilter);
+
+            _reportRows.Clear();
+
+            foreach (var row in rows)
+            {
+                var minutes = row.Duration.TotalMinutes;
+
+                _reportRows.Add(new DailyReportRowViewModel
+                {
+                    Date = row.Date,
+                    AppId = row.AppId,
+                    TotalMinutes = minutes,
+                    TotalFormatted = FormatDuration(row.Duration)
+                });
+            }
+
+            if (_reportRows.Count == 0)
+            {
+                System.Windows.MessageBox.Show("No data found for the selected range/apps.", "Info",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
         }
+
+        private void ExportReportCsvButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_reportRows.Count == 0)
+            {
+                System.Windows.MessageBox.Show("No data to export. Generate a report first.", "Info",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                FileName = "usage-report.csv"
+            };
+
+            if (dlg.ShowDialog() != true)
+            {
+                return;
+            }
+
+            try
+            {
+                var lines = new List<string>
+                {
+                    "Date,App,TotalMinutes,TotalFormatted"
+                };
+
+                foreach (var row in _reportRows)
+                {
+                    var dateStr = row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    var minutesStr = row.TotalMinutes.ToString("0.##", CultureInfo.InvariantCulture);
+                    var formatted = row.TotalFormatted.Replace(",", " "); // avoid CSV delimiter clash
+
+                    lines.Add($"{dateStr},{row.AppId},{minutesStr},{formatted}");
+                }
+
+                File.WriteAllLines(dlg.FileName, lines);
+                System.Windows.MessageBox.Show("CSV exported successfully.", "Success",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show($"Failed to export CSV:\n{ex.Message}", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
 
         // -------- DURATION FORMAT HELPER --------
 

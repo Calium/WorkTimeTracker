@@ -1,4 +1,6 @@
 using System;
+using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 using Application = System.Windows.Application;
 
@@ -32,7 +34,7 @@ namespace WorkTimeTracker
 
             _notifyIcon = new NotifyIcon
             {
-                Icon = System.Drawing.SystemIcons.Application,
+                Icon = LoadAppIcon(),
                 Visible = true,
                 Text = "Work Time Tracker"
             };
@@ -40,6 +42,26 @@ namespace WorkTimeTracker
             _notifyIcon.DoubleClick += (_, _) => _showWindowAction();
 
             BuildContextMenu();
+        }
+
+        private Icon LoadAppIcon()
+        {
+            try
+            {
+                var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+                var iconPath = Path.Combine(baseDir, "Assets", "time-tracker.ico");
+
+                if (File.Exists(iconPath))
+                {
+                    return new Icon(iconPath);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            return System.Drawing.SystemIcons.Application;
         }
 
         private void BuildContextMenu()

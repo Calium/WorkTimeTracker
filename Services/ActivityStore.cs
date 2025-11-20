@@ -350,5 +350,151 @@ namespace WorkTimeTracker.Services
             cmd.Parameters.AddWithValue("$id", id);
             cmd.ExecuteNonQuery();
         }
+
+        public List<string> GetAllAppIds()
+        {
+            var result = new List<string>();
+
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText =
+                """
+                SELECT DISTINCT AppId
+                FROM ActivitySegments
+                ORDER BY AppId ASC;
+                """;
+
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                result.Add(reader.GetString(0));
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Per-day aggregated usage per app, for the given date range (inclusive).
+        /// Durations are aggregated across all windows / titles.
+        /// </summary>
+        public List<(DateTime Date, string AppId, TimeSpan Duration)> GetPerDayAppSummary(
+            DateTime fromLocal,
+            DateTime toLocal,
+            IEnumerable<string>? appFilter)
+        {
+            if (toLocal < fromLocal)
+            {
+                return new List<(DateTime, string, TimeSpan)>();
+            }
+
+            var from = fromLocal.Date;
+            var toExclusive = toLocal.Date.AddDays(1);
+
+            HashSet<string>? appSet = null;
+            if (appFilter != null)
+            {
+                appSet = new HashSet<string>(appFilter, StringComparer.OrdinalIgnoreCase);
+            }
+
+            var segments = new List<ActivitySegment>();
+
+            using (var connection = new SqliteConnection(_connectionString))
+            {
+                connection.Open();
+
+                using var cmd = connection.CreateCommand();
+                cmd.CommandText =
+                    """
+                    SELECT AppId, WindowTitle, StartTicks, EndTicks
+                    FROM ActivitySegments
+                    WHERE EndTicks > $fromTicks AND StartTicks < $toTicks;
+                    """;
+
+                cmd.Parameters.AddWithValue("$fromTicks", from.Ticks);
+                cmd.Parameters.AddWithValue("$toTicks", toExclusive.Ticks);
+
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    var appId = reader.GetString(0);
+                    var windowTitle = reader.GetString(1);
+                    var startTicks = reader.GetInt64(2);
+                    var endTicks = reader.GetInt64(3);
+
+                    segments.Add(new ActivitySegment
+                    {
+                        AppId = appId,
+                        WindowTitle = windowTitle,
+                        Start = new DateTime(startTicks),
+                        End = new DateTime(endTicks)
+                    });
+                }
+            }
+
+            var acc = new Dictionary<(DateTime Date, string AppId), long>();
+
+            foreach (var seg in segments)
+            {
+                if (appSet != null && !appSet.Contains(seg.AppId))
+                {
+                    continue;
+                }
+
+                var segStart = seg.Start < from ? from : seg.Start;
+                var segEnd = seg.End > toExclusive ? toExclusive : seg.End;
+
+                if (segEnd <= segStart)
+                {
+                    continue;
+                }
+
+                // Split segment by days
+                var current = segStart;
+                while (current < segEnd)
+                {
+                    var dayStart = current.Date;
+                    var dayEnd = dayStart.AddDays(1);
+
+                    var chunkEnd = segEnd < dayEnd ? segEnd : dayEnd;
+                    var ticks = chunkEnd.Ticks - current.Ticks;
+
+                    if (ticks > 0)
+                    {
+                        var key = (dayStart, seg.AppId);
+                        if (!acc.ContainsKey(key))
+                        {
+                            acc[key] = 0;
+                        }
+
+                        acc[key] += ticks;
+                    }
+
+                    current = chunkEnd;
+                }
+            }
+
+            var result = new List<(DateTime Date, string AppId, TimeSpan Duration)>();
+
+            foreach (var kvp in acc)
+            {
+                result.Add((kvp.Key.Date, kvp.Key.AppId, TimeSpan.FromTicks(kvp.Value)));
+            }
+
+            result.Sort((a, b) =>
+            {
+                var cmp = a.Date.CompareTo(b.Date);
+                if (cmp != 0)
+                {
+                    return cmp;
+                }
+
+                return string.Compare(a.AppId, b.AppId, StringComparison.OrdinalIgnoreCase);
+            });
+
+            return result;
+        }
+
     }
 }
